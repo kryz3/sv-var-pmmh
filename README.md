@@ -61,13 +61,12 @@ If the pinned versions fail on your Python, use `pip install -e ".[dev]"` instea
 ## Reproducing the figures
 
 Figures are versioned in `src/svvar/*/figures/` and tables in `src/svvar/*/results/`. Most scripts run
-in a few minutes. PMMH runs on real data take 20 to 30 minutes each; their pickled chains are attached
-to the [`v1.0` release](https://github.com/kryz3/sv-var-pmmh/releases/tag/v1.0):
+in a few minutes. PMMH runs on real data take 20 to 30 minutes each; their pickled chains are in [`runs/`](runs/)
+(about 3 MB):
 
 ```bash
-gh release download v1.0 --repo kryz3/sv-var-pmmh --pattern "*.zip"
-unzip -o hmmsmc_pmmh_runs_SP500.zip -d src/svvar/inference/results/
-unzip -o hmmsmc_pmmh_runs_SP500_adaptive.zip -d src/svvar/inference/results/
+unzip -o runs/hmmsmc_pmmh_runs_SP500.zip -d src/svvar/inference/results/
+unzip -o runs/hmmsmc_pmmh_runs_SP500_adaptive.zip -d src/svvar/inference/results/
 ```
 
 | Figures | Command |
