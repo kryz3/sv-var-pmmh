@@ -243,7 +243,7 @@ Ce n'est pas la cause de l'écart sur le GARCH : sur les dates communes, le GARC
 ## Notre tableau 2 : A-PMMH / PMMH / GARCH(1,1) sur le S&P 500
 
 ```bash
-# .pkl de la release v1.0-soutenance dézippés dans src/svvar/inference/results/{svjl_real,svjl_real_adaptive}/
+# .pkl de runs/*.zip dézippés dans src/svvar/inference/results/{svjl_real,svjl_real_adaptive}/
 python src/svvar/risk/experiments/d_var_table2.py      # ≈ 5 min
 ```
 

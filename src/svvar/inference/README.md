@@ -198,7 +198,7 @@ on reprend **la même graine et le même point de départ** que le run non adapt
 6000 appels au filtre (N = 500). On garde dans les deux cas les 4000 derniers tirages (non adaptatif : pilote de 1000 +
 burn-in de 1000 ; adaptatif : burn-in de 2000). Comme le nombre d'appels au filtre est le même, on compare les ESS et non les
 ESS par seconde : les deux séries de runs ont tourné sur des machines différentes (environ 20 et 30 min par run).
-Fichiers `.pkl` : `results/svjl_real_adaptive/`, hors git (zip joint à la release [`v1.0-soutenance`](https://github.com/kryz3/HMMSMC/releases/tag/v1.0-soutenance)).
+Fichiers `.pkl` : `results/svjl_real_adaptive/`, hors git (zip dans [`runs/`](../../../runs/)).
 
 | | λ | σ_J | θ | φ | σ_η | ρ | α | β | σ_ζ |
 |---|---|---|---|---|---|---|---|---|---|
