@@ -1,0 +1,21 @@
+# Environnement Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Sorties générées (à régénérer avec les scripts)
+results/
+
+# Article : PDF sous droits d'éditeur, chacun garde sa copie en local
+docs/*.pdf
+
+# Système / éditeurs
+.DS_Store
+.vscode/
+.idea/

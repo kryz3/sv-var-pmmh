@@ -1,0 +1,400 @@
+% HMM & SMC project (ENSAE): 15-minute talk, 14 slides + appendix. English version of presentation.tex.
+% Build from this folder: tectonic presentation_en.tex   (or pdflatex presentation_en.tex)
+% Figures are read directly from src/: re-running the scripts updates them.
+\documentclass[aspectratio=169,11pt]{beamer}
+
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{lmodern}
+\else
+  \usepackage{fontspec}
+\fi
+\usepackage[english]{babel}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{xcolor}
+
+\graphicspath{{../src/svvar/model/figures/}{../src/svvar/inference/figures/}{../src/svvar/risk/figures/}}
+
+% ---------- "Honours Analysis Skills" template (Richard Gratwick, Overleaf, CC BY 4.0) ----------
+% https://www.overleaf.com/latex/templates/honours-analysis-skills-template/rbmdksxtskmc
+% Kept: Madrid theme, dolphin colours, no navigation symbols, short title/authors/institute in the footer.
+% Only change: 16:9 format (aspectratio=169) for our wide figures.
+\usetheme{Madrid}
+\usecolortheme{dolphin}
+\setbeamertemplate{navigation symbols}{}
+
+\definecolor{muted}{HTML}{6B6A64}
+\definecolor{warm}{HTML}{C0392B}
+\definecolor{ok}{HTML}{2E8B57}
+\newcommand{\partie}[1]{{\color{muted}\scriptsize #1}\par\vspace{0.1em}}
+\newcommand{\yes}{{\color{ok}$\checkmark$}}
+\newcommand{\rej}{{\color{warm}$\times$}}
+
+\title[VaR under SV with adaptive PMMH]{Value-at-Risk under stochastic volatility with adaptive PMMH}
+\subtitle{Reproducing Yang, Chatpatanasiri \& Sattayatham (2017)}
+\author[Aberkane, Cornillet, Girault, Sakoyan]{Samatar Aberkane \and Edgar Cornillet \and Paul-Jean Girault \and Margarita Sakoyan}
+\institute[ENSAE]{ENSAE -- Hidden Markov Models and Sequential Monte Carlo}
+\date[17/12/2026]{17 December 2026}
+
+\begin{document}
+
+% =====================================================================
+\begin{frame}
+  \titlepage
+\end{frame}
+
+% =====================================================================
+\section{Problem}
+\begin{frame}{The problem and what we did}
+  \textbf{Goal of the paper.} Forecast the 1-day Value-at-Risk of stock indices with a stochastic
+  volatility model estimated by \emph{adaptive} PMMH, and show that it beats GARCH(1,1).
+  \vspace{0.6em}
+
+  \textbf{Our approach}: four building blocks, each tested on its own, then put together:
+  \begin{enumerate}
+    \item[A] \textbf{Particle filter}: simulator, bootstrap filter, unbiased likelihood estimator
+    \item[B] Non-adaptive \textbf{PMMH}: generic engine, priors, diagnostics
+    \item[C] \textbf{Adaptive proposal} (eq.~3.14) and comparison at equal budget
+    \item[D] \textbf{VaR and backtests}: Bayesian predictive, Kupiec, Christoffersen, GARCH
+  \end{enumerate}
+  \vspace{0.6em}
+  Data: S\&P 500, 21/07/2005 -- 31/12/2014, $y_t = 100\,\Delta\log p_t$ ($T = 2378$).
+
+  \vspace{0.4em}
+  {\color{muted}\small Code: Python package \texttt{svvar}, 56 tests, every figure reproducible from a script.}
+\end{frame}
+
+% =====================================================================
+\section{Model}
+\begin{frame}{The model: stochastic volatility, leverage, jumps, latent mean}
+  \[
+  \begin{aligned}
+    y_t &= \mu_t + \varepsilon_t\, e^{h_t/2} + J_t \Delta_t, & J_t &\sim \mathcal B(\lambda),\ \Delta_t \sim \mathcal N(0,\sigma_J^2)\\
+    h_{t+1} &= \theta + \varphi\,(h_t-\theta) + \sigma_\eta\big(\rho\,\varepsilon_t + \sqrt{1-\rho^2}\,\xi_t\big) & &\text{(leverage: } \varepsilon_t \to h_{t+1})\\
+    \mu_{t+1} &= \alpha + \beta\,(\mu_t-\alpha) + \sigma_\zeta\,\zeta_t & & \varepsilon_t,\xi_t,\zeta_t \overset{iid}{\sim}\mathcal N(0,1)
+  \end{aligned}
+  \]
+  \begin{itemize}
+    \item Latent state $x_t = (h_t, \mu_t)$, 9 parameters $\Theta = (\lambda, \sigma_J, \theta, \varphi, \sigma_\eta, \rho, \alpha, \beta, \sigma_\zeta)$.
+    \item The likelihood $p(y_{1:T}\mid\Theta)$ is \textbf{intractable}: it integrates over $x_{1:T}$ $\Rightarrow$ particle filter.
+    \item Given $(h_t,\mu_t)$, $y_t$ is a mixture of two Gaussians with the same centre $\mu_t$:
+      this is the basis of the VaR (eq.~3.18).
+  \end{itemize}
+  {\color{muted}\small Conventions checked against the PDF: $\sigma_J$ is a standard deviation (eq.~2.9; eq.~2.5 writes $\mathcal N(0,\sigma_J)$).}
+\end{frame}
+
+% =====================================================================
+\section{A: filter}
+\begin{frame}{A -- Bootstrap filter and likelihood estimator}
+  \partie{Part A}
+  \begin{columns}[T]
+    \begin{column}{0.47\textwidth}
+      \begin{itemize}\small
+        \item With leverage, $h_{t+1}$ depends on $\varepsilon_t$, hence on $y_t$:
+          weight by $f(y_t\mid h_t,\mu_t)$ (2-component mixture), \textbf{then} resample, \textbf{then}
+          propagate by drawing $\varepsilon_t \mid y_t$ (Algorithm~1).
+        \item $\hat L$ is \textbf{unbiased}; $\operatorname{Var}(\log\hat L) \propto 1/N$.
+          $N \approx 1000$ gives $\operatorname{Var}\approx 1$ for $T = 1000$.
+        \item Validated: exact Kalman (linear case), cross-check with \texttt{particles},
+          uniform PIT, 90\,\% filtering intervals covering 90.5\,\%.
+        \item Systematic resampling when ESS $< N/2$: variance of $\log\hat L$ divided by 3
+          compared with the paper's multinomial resampling at every step.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.52\textwidth}
+      \centering
+      \includegraphics[width=\linewidth]{E2_filter_tracking_en.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{A -- What the likelihood sees: jumps are weakly identified}
+  \partie{Part A}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \centering
+      \includegraphics[width=\linewidth]{E5_loglik_profiles_en.png}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{itemize}\small
+        \item Sharp profiles for $\varphi, \sigma_\eta, \rho, \beta, \sigma_\zeta$; moderate for $\theta, \alpha$.
+        \item \textbf{$\lambda$ and $\sigma_J$ are almost flat}: $\approx 10$ jumps for $T = 1000$, hard to see
+          with $\sigma_J = 2$ against a volatility of $\approx 1$.
+        \item Consequences flagged in phase 1:
+          \begin{itemize}
+            \item the posterior of $(\lambda, \sigma_J)$ is driven by the prior;
+            \item PMMH mixes slowly on these two parameters.
+          \end{itemize}
+        \item These are exactly the two parameters where the adaptive proposal helps most (part C).
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\section{B: PMMH}
+\begin{frame}{B -- PMMH: replacing the likelihood by its estimator}
+  \partie{Part B}
+  \begin{itemize}\small
+    \item Metropolis-Hastings with the filter's $\hat L(\Theta)$: exact target $\pi(\Theta\mid y)$ since $\hat L$ is unbiased
+      (Andrieu, Doucet, Holenstein 2010). Random walk on $z\in\mathbb R^9$ (logit, tanh, log), Jacobian in the target.
+    \item $\log\hat L$ of the current state is \textbf{stored, never recomputed}. Recomputing it (MCWM) gives a wrong posterior (yellow).
+    \item Linear Gaussian check (exact Kalman): a small $N$ slows mixing, no bias.
+      $N$ set so that $\mathrm{sd}(\log\hat L)\in[1, 1.5]$ (Doucet et al.\ 2015).
+  \end{itemize}
+  \vspace{0.2em}
+  \centering
+  \includegraphics[width=\textwidth]{b5_stored_vs_recomputed_en.png}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{B -- On simulated data: the paper's prior pins down $\sigma_J$}
+  \partie{Part B, with A}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \centering
+      \includegraphics[width=\linewidth]{b7_svjl_posteriors_en.png}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \small
+      $T = 1000$ simulated at the paper's parameters, 10 runs per prior.
+      \begin{itemize}
+        \item $\varphi, \beta, \rho, \theta, \alpha$: true value inside the 90\,\% interval.
+        \item \textbf{$\sigma_J$}: 0.18 with the paper's prior $IG(2.5;\,0.05)$ on $\sigma_J^2$
+          (the posterior sits on the prior), 0.69 with a vague prior. True value: 2.
+        \item The series has only 4 jumps, all small: the information ``$\sigma_J = 2$'' is not in it.
+        \item The paper reports $\hat\sigma_J = 2.037 \pm 0.109$: hard to believe with this prior.
+      \end{itemize}
+      {\color{muted}\footnotesize So we keep both priors throughout (paper and vague).}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\section{C: adaptive}
+\begin{frame}{C -- Adaptive proposal (eq.~3.14)}
+  \partie{Part C}
+  \begin{columns}[T]
+    \begin{column}{0.4\textwidth}
+      \small
+      \[
+        q(\cdot\mid z) = \tau_1\,\mathcal N\!\big(z, \kappa_1 I\big) + \tau_2\,\mathcal N\!\big(z, \kappa_2\,\widehat\Sigma_{i-1}\big)
+      \]
+      $\kappa_1 = 0.01/d$, $\kappa_2 = 2.38^2/d$, $\widehat\Sigma$ recursive empirical covariance;
+      isotropic component only for the first $i_0 = 1000$ iterations.
+      \begin{itemize}
+        \item Validated on an ill-conditioned 9-dimensional Gaussian.
+        \item On simulated data, 10 runs, same budget as B:
+          clear gain on $\sigma_J$ (IACT 29 vs 81) and $\lambda$ (128 vs 162),
+          neutral or slightly worse elsewhere.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.58\textwidth}
+      \centering
+      \includegraphics[width=\linewidth]{c3_compare_adaptive_nonadaptive_en.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\section{Real data}
+\begin{frame}{Real data -- Adaptive vs non-adaptive on the S\&P 500}
+  \partie{Parts B and C}
+  \centering
+  \includegraphics[width=0.84\textwidth]{b12_real_SP500_adaptive_efficiency_en.png}
+  \vspace{-0.3em}
+  \begin{itemize}\small
+    \item Same seeds, starting points and budget (6000 filter calls, $N = 500$), 5 runs per prior.
+    \item \textbf{ESS multiplied by 1.2 to 5.8}, by 5 to 6 for $\lambda$. No adaptive run stays in the
+      ``rare jumps'' mode (1 in 5 for non-adaptive): Monte Carlo error on $\lambda,\sigma_J$ divided by 3 to 15.
+    \item \textbf{The paper's conclusion holds}: the adaptive proposal mixes better.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Real data -- Posterior and filtered volatility}
+  \partie{Parts A and B}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \centering
+      \includegraphics[width=0.92\linewidth]{A_real_SP500_volatility_en.png}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \small
+      \begin{itemize}
+        \item Volatility part well identified, insensitive to the prior:
+          $\varphi \approx 0.978$, $\sigma_\eta \approx 0.25$, \textbf{$\rho \approx -0.85$} (strong leverage, 2008).
+        \item Here the data dominate the prior: $\sigma_J \approx 0.9$ under both priors (adaptive).
+        \item Filtered volatility: Lehman ($\approx 5\,\%$ per day), 2010 flash crash, August 2011.
+          Correlation 0.94 with GARCH; SV reacts faster.
+        \item Highest jump probability: 27/02/2007, Shanghai crash ($\approx 0.7$ with the paper's prior,
+          $\approx 0.95$ with the vague prior). Integrating over the uncertainty on $\lambda, \sigma_J$ makes the model less categorical.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\section{D: VaR}
+\begin{frame}{D -- Bayesian VaR and validation on simulated data}
+  \partie{Part D}
+  \centering
+  \includegraphics[width=\textwidth,height=0.40\textheight,keepaspectratio]{d4_var_sim_en.png}
+  \vspace{-0.2em}
+  \begin{columns}[T]
+    \begin{column}{0.46\textwidth}
+      \footnotesize
+      \[
+        \mathrm{VaR}_{\tau,t} = F^{-1}_t(\tau),\qquad
+        F_t(y) = \frac1M\sum_{m=1}^M \hat F\big(y \mid y_{1:t-1}, \Theta_m\big)
+      \]
+      $M = 40$ posterior draws, each a mixture of $2N$ Gaussians.
+      Jump weight: \textbf{$\lambda$}, not $p_t$ (eq.~3.2 depends on $y_t$, the return being forecast).
+      Exception $\Leftrightarrow$ PIT$_t < \tau$; Kupiec (paper) and Christoffersen (added).
+    \end{column}
+    \begin{column}{0.52\textwidth}
+      \footnotesize
+      \begin{itemize}
+        \item Fresh simulated path, $T = 5000$: \textbf{49 exceptions at 1\,\%, 265 at 5\,\%}
+          (expected 50 and 250), same as the oracle and the true parameters.
+        \item Calibrated \textbf{even though $\sigma_J$ is poorly estimated} (0.69 instead of 2): jumps carry little weight
+          in the 1-day quantile. Normal GARCH fails at 1\,\%.
+        \item The A $\to$ B $\to$ D pipeline is validated.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{D -- Our Table 2: S\&P 500, in-sample}
+  \partie{Part D}
+  \centering
+  \small
+  \begin{tabular}{@{}lccc@{}}
+    \toprule
+    Exceptions ($T = 2378$) & A-PMMH & PMMH & Normal GARCH(1,1) \\
+    \midrule
+    $\tau = 5\,\%$, paper's prior & 167 (7.0\,\%) \rej & 162 (6.8\,\%) \rej & 153 (6.4\,\%) \rej \\
+    $\tau = 5\,\%$, vague prior   & 164 (6.9\,\%) \rej & 164 (6.9\,\%) \rej & \\
+    $\tau = 1\,\%$, paper's prior & 45 (1.9\,\%) \rej & 45 (1.9\,\%) \rej & 60 (2.5\,\%) \rej \\
+    $\tau = 1\,\%$, vague prior   & 45 (1.9\,\%) \rej & 47 (2.0\,\%) \rej & \\
+    \midrule
+    {\color{muted}Paper ($T = 2114$), A-PMMH} & \multicolumn{3}{l}{{\color{muted}105 (4.97\,\%) and 24 (1.13\,\%): not rejected}} \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.6em}
+  \begin{itemize}\small
+    \item Expected: 119 and 24. Kupiec accepts 99--140 and 15--33. \rej{} = rejected at 5\,\%.
+    \item \textbf{The adaptive proposal does not change the VaR}: differences $\le 5$ exceptions, within run-to-run variability
+      (158--167 and 39--55). It improves $\lambda,\sigma_J$, which carry little weight in the 1-day quantile.
+    \item SV does better than normal GARCH at 1\,\% (45 vs 60), worse than Student GARCH (37).
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{D -- Out-of-sample, and why SV underestimates risk}
+  \partie{Part D}
+  \centering
+  \includegraphics[width=\textwidth,height=0.44\textheight,keepaspectratio]{d5_var_sp500_oos1624_en.png}
+  \vspace{-0.2em}
+  \begin{columns}[T]
+    \begin{column}{0.44\textwidth}
+      \footnotesize
+      \begin{tabular}{@{}lcc@{}}
+        \toprule
+        Test 2012--2014 ($T = 754$) & 5\,\% & 1\,\% \\
+        \midrule
+        Bayesian SV (fitted 2005--2011) & 39 \yes & 10 \yes \\
+        Normal GARCH, refit every 20 d & 37 \yes & 14 \rej \\
+        Student GARCH, refit every 20 d & 43 \yes & 9 \yes \\
+        \bottomrule
+      \end{tabular}
+    \end{column}
+    \begin{column}{0.54\textwidth}
+      \footnotesize
+      \begin{itemize}
+        \item Fitted up to 07/2009 and tested afterwards, SV fails (6.7\,\%, 2.2\,\%).
+          \textbf{The verdict depends on the period} (2012--2014: calm, 7.5 exceptions expected at 1\,\%).
+        \item \textbf{Cause}: $\Phi^{-1}(\mathrm{PIT}_t)$ has the right scale but a \textbf{skewness of $-0.3$}
+          (vs $\approx 0$ on simulated data). The predictive is symmetric; the real left tail is heavier.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\section{Conclusion}
+\begin{frame}{Conclusion: what we reproduce, what we do not}
+  \begin{columns}[T]
+    \begin{column}{0.49\textwidth}
+      \textbf{\color{ok}Reproduced}
+      \begin{itemize}\small
+        \item Filter and PMMH are correct, validated on exact cases.
+        \item \textbf{The adaptive proposal mixes better} at equal budget, mainly on $\lambda$ and $\sigma_J$,
+          and avoids the ``rare jumps'' trap.
+        \item Realistic filtered volatility, strong leverage on the S\&P 500.
+        \item The Bayesian VaR is calibrated when the model is true.
+        \item Our Kupiec tests give exactly the paper's numbers.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      \textbf{\color{warm}Not reproduced}
+      \begin{itemize}\small
+        \item \textbf{The superiority of A-PMMH for VaR}: in-sample, no method passes Kupiec;
+          the adaptive proposal does not change the VaR.
+        \item $\hat\sigma_J \approx 2$ on simulated data with the paper's prior.
+        \item The paper's GARCH is too conservative (0.57\,\% at 1\,\%), ours not conservative enough (2.5\,\%): unexplained gap.
+      \end{itemize}
+      \vspace{0.3em}
+      \textbf{Next step}: jumps with non-zero mean or skewed innovations, to fatten the left tail.
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\appendix
+\section{Appendix}
+\begin{frame}{Appendix -- Issues found in the paper}
+  \small
+  \begin{itemize}
+    \item Table 2: $T = 2114$ (2115 prices on dates common to the 3 indices), hence the gap with our 2378 returns for the S\&P 500 alone.
+      On our common dates (2101), GARCH still gives 6.2\,\% and 2.5\,\%.
+    \item Table 3: A-PMMH is \textbf{rejected} for RMB at 5\,\% ($p = 0.014$), while the text says it never is.
+    \item Table 2: $p = 0.00296$ for Shanghai GARCH at 1\,\% with the same LR as the S\&P 500 ($p = 0.0296$): typo.
+    \item Table 1: 95\,\% quantile of $\lambda = 0.150$ for a mean of 0.011; quantile of $\beta = 1.069 > 1$ (PMCMC).
+    \item 10-day VaR: overlapping returns, hence dependent exceptions; Kupiec's $\chi^2(1)$ no longer holds.
+    \item Eq.~3.18 uses $p_t$ (which depends on $y_t$): if the paper computed it with $y_t$, its VaR uses the return being forecast.
+      A hypothesis we cannot check.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Appendix -- Variance of $\log\hat L$ and choice of $N$}
+  \centering
+  \includegraphics[width=0.95\textwidth]{E3_loglik_variance_en.png}
+  \vspace{0.4em}
+  \small
+  $\operatorname{Var}(\log\hat L)$ decreases as $1/N$ and grows roughly linearly in $T$.
+  On the S\&P 500 ($T = 2378$): 1.11 for $N = 500$, 0.45 for $N = 1000$; $N = 500$ is in the optimal range.
+\end{frame}
+
+\begin{frame}{Appendix -- The ``rare jumps'' mode on real data}
+  \centering
+  \includegraphics[width=0.82\textwidth]{b13_real_SP500_adaptive_jumps_en.png}\par
+  \vspace{0.3em}
+  \small
+  Secondary mode ($\lambda < 0.03$, $\log\hat L$ about 8 lower): one non-adaptive run per prior gets stuck there,
+  no adaptive run does. A trap for the fixed-covariance random walk, not an important part of the posterior.
+  Posterior means of $\lambda$: 0.076 and 0.091 with adaptive, vs 0.053 and 0.062.
+\end{frame}
+
+\begin{frame}{Appendix -- Exceptions by method and by run (in-sample)}
+  \centering
+  \includegraphics[width=\textwidth]{d6_var_table2_en.png}
+\end{frame}
+
+\end{document}
